@@ -1,0 +1,5 @@
+model_id,role,parameters_b,released_on
+aster-7b,candidate,7.0,2025-02-18
+bramble-13b,candidate,13.0,2025-04-02
+cedar-9b,candidate,9.0,2025-05-27
+anchor-v2,reference,11.0,2024-09-11

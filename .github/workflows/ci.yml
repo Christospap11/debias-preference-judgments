@@ -1,0 +1,21 @@
+# Build the task image and check that the reference solution scores 1 and that
+# an empty run scores 0. Runs on Docker only — no external harness.
+name: task
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Oracle scores 1
+        run: ./scripts/run_task.sh task oracle
+
+      - name: Nop scores 0
+        run: ./scripts/run_task.sh task nop

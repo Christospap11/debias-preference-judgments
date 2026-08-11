@@ -1,0 +1,181 @@
+artifacts = ["/app/winrate_report.json"]
+
+[task]
+name = "agent-eval/debias-preference-judgments"
+description = "Recover three chat models' production win rates from a pairwise-preference archive whose prompt mix, judges and display order are all biased."
+
+[metadata]
+author_name = "Christos Papadopoulos"
+author_email = "christospapadopoulos04@gmail.com"
+category = "machine_learning_and_ai"
+subcategory = "nlp_and_language_models"
+task_objective = ["analyze", "compare_or_select"]
+artifact_type = ["document_or_report"]
+domain = "language-model-evaluation"
+tags = [
+    "pairwise-preference",
+    "llm-as-a-judge",
+    "post-stratification",
+    "position-bias",
+    "identification",
+]
+expert_time_estimate_hours = 7.0
+difficulty_explanation = """
+Choosing which chat model to ship out of a pairwise-preference archive is the decision every
+model team makes, and the number that settles it is a win rate against a fixed reference. The
+archive is always the same shape — tens of thousands of judgments in which a candidate and the
+reference answered the same prompt and a judge picked a winner or called a tie — and the
+reading of that archive is where the decision is won or lost.
+
+The data is synthetic, generated from a process that mirrors such a programme: three
+candidates with a true latent advantage over the reference that varies by prompt category,
+verdicts drawn from an ordered-logistic model with a symmetric tie threshold, three human
+annotator cohorts trained to one shared rubric, and one cheap LLM judge brought in to carry
+volume. The archive holds eighty thousand judgments over seven and a half thousand prompts,
+and a separate file gives the production traffic mix the shipped model will actually face.
+
+The difficulty is one of identification rather than accuracy. The pooled preference rate — win
+plus half a tie, averaged over the archive — is estimated to within a quarter of a point and
+is answering a different question, because three things stand between the archive and
+production and each one is individually insufficient to fix. The archive's prompt-category mix
+is nothing like the production mix and the candidates' relative strength varies sharply by
+category, so the pooled ranking contradicts the per-category ranking: a Simpson reversal. The
+LLM judge, which carried sixty per cent of the volume and was pointed disproportionately at
+some categories, is not on the human cohorts' scale: it declares a tie half as often, it
+rewards verbosity, and it favours one candidate's style for reasons the cohorts do not share.
+And every judge prefers whichever response it saw first, by a margin that differs by judge, on
+a side assignment that was randomised with a probability that differs by batch.
+
+What makes the reflexive reading stick is that it survives every check an analyst runs on it.
+It is stable quarter by quarter, its bootstrap standard error is a quarter of a percentage
+point, and it returns the same ranking inside every single judge's own slice — including each
+human cohort's — so "all four judges agree" is true and carries no information. The candidate
+it crowns is not the best candidate, and the gap is five times the accepted band.
+
+The identifying evidence is all in the shipped record and is not subtle once looked for. The
+display side was randomised and is recorded, so the position effect is estimable per judge by
+comparing the two orders. A crosscheck wave in which the LLM judge and a human cohort scored
+the same comparisons prices the judge gap directly, and shows it is not a constant shift: two
+candidates run a tenth of a point hot and the third does not move. Prompt categories are on
+every row and the production mix ships alongside, so the reweighting is a post-stratification
+once the per-category, judge-corrected preference is in hand.
+
+The expertise is applied statistics for model evaluation rather than programming:
+paired-comparison modelling with ties, thinking about who judged what and why that is not
+ignorable, post-stratification onto a target population, and enough care about identification
+to see that an estimate with a tight interval, temporal stability and unanimous agreement
+across judges can still be an estimate of the wrong quantity.
+"""
+solution_explanation = """
+The estimand is a property of the population the model will serve, not of the archive: the
+share of production traffic on which a candidate's answer would be preferred to the reference
+by a judge on the human cohorts' scale with no position preference, ties counted as half.
+Three corrections separate it from the pooled rate, and all three have to be made.
+
+Start by noticing that the archive's category mix is not the production mix and that the
+candidates trade places across categories, so the answer has to be built per category and then
+post-stratified onto the production shares. That alone is not enough, because within a
+category the judges are not interchangeable and their volumes differ.
+
+Then put the judges on one scale. The human cohorts share a rubric and define the target
+scale; the LLM judge does not. Its difference from them is visible in the crosscheck wave —
+the comparisons scored by the LLM judge and by a human cohort — and it has three parts: it
+declares far fewer ties, it rewards length, and it carries a per-candidate stylistic offset.
+Only the last of those is candidate-specific, and it is the one that breaks any correction
+built on a single average shift.
+
+Then handle the display order. The side was randomised and recorded, so it is exogenous, but
+the randomisation probability is not a half and it differs by judge, so it does not average
+out of a raw mean. Comparing the two orders within a judge identifies the effect.
+
+The clean way to do all three at once is a single ordered-logistic paired-comparison model
+over every judgment, with P(candidate wins) = sigmoid(eta - tau) and P(reference wins) =
+sigmoid(-eta - tau), where eta is a per-(candidate, category) latent advantage plus a position
+effect for the judge plus, on the LLM judge's rows only, a per-candidate offset and a
+coefficient on the log ratio of the two response lengths; tau is shared across the human
+cohorts and free for the LLM judge. Fit it by maximum likelihood — the gradient is standard
+and twenty-eight parameters over eighty thousand rows converge in a couple of seconds — then
+evaluate the fitted latent advantages on the human threshold with the position effect set to
+zero, which gives the per-category win rate an unbiased judge would report, and take the
+inner product with the production traffic shares. The best candidate is whichever carries the
+largest of the three.
+
+Several other routes land in the same place. Dropping the LLM judge entirely and
+post-stratifying the human cohorts' order-balanced cell rates works, because every
+(candidate, category) cell holds more than a thousand human judgments; so does handling the
+display order with inverse-probability weights instead of by balancing; so does calibrating
+the LLM judge on the crosscheck wave and holding those nuisance parameters fixed while the
+whole archive contributes to the per-category advantages. What cannot work is any route that
+fixes one or two of the three problems and leaves the third: reweighting to production while
+taking the judges as recorded, correcting the position effect on the archive's own mix, or
+modelling the LLM judge with one offset shared across the candidates.
+"""
+verification_explanation = """
+The verifier reads three win rates and a best candidate out of the ground-truth array recorded
+when the archive was instrumented. That array holds the generating process's own
+per-(candidate, category) preference probability on the human cohorts' scale with the position
+effect set to zero, and its inner product with the production traffic shares — a closed-form
+function of the parameters the verdicts were drawn from, never a statistic of the shipped
+archive, so it carries no simulation error of its own. It ships only under tests/, which is
+mounted after the solver has finished, so no file the agent can read, write, redirect or
+replace takes any part in deriving the expected values; corrupting or deleting everything
+under /app leaves grading unchanged so long as the artifact itself is correct. The verifier
+never imports anything from /app — it only parses the JSON artifact — and pytest runs from a
+fresh temporary directory with PYTHONSAFEPATH=1, so the agent-writable working directory
+cannot reach the grading interpreter's import path.
+
+There are five tests, one per statement in the instruction: the artifact's schema (a win rate
+in [0, 1] for each of the three candidates and a best_candidate naming one of them); each
+candidate's win rate; and best_candidate. Numeric comparisons are made on parsed values, and
+integers or numeric strings are accepted, so no valid answer is rejected over formatting.
+
+The tolerance is 0.020 in absolute terms on each win rate, and it was calibrated by running
+the reference procedure and every plausible alternative against the shipped archive. The
+legitimate variation it has to hold is sampling error plus genuine disagreement between
+correct methods, and here both are real. A nonparametric bootstrap of the reference estimator
+gives standard errors of 0.0041, 0.0043 and 0.0036, about a fifth of the band. Ten conventions
+of the correct method were run: the reference model; a tie threshold per judge rather than per
+judge type; one threshold shared by all four; the model without the length term; the model
+fitted on the human cohorts alone, and on the human cohorts plus the crosscheck wave; a
+two-stage fit that calibrates the LLM judge on the crosscheck wave and then lets the whole
+archive move the per-category advantages; and three non-parametric post-stratifications of the
+human cohorts' cell rates that differ in how the display order is balanced. All ten land
+inside, the worst at 0.0091, so the band clears it by a factor of 2.2, and the spread between
+them is 0.0073.
+
+The band sits well below the error of every route that gets the identification wrong. The
+pooled preference rate over the archive — the route this task exists to exclude, and the one
+whose ranking reproduces inside every judge's slice and every quarter — misses by 0.158;
+dropping ties instead of counting them as half makes it 0.191; the pooled rate over the human
+cohorts only, which fixes the judge and not the mix, misses by 0.093; reweighting to the
+production mix while taking every judge as recorded misses by 0.109; correcting the position
+effect on the archive's own mix misses by 0.117; the LLM judge alone reweighted to production
+misses by 0.165; averaging category-reweighted rates over the four judges with equal weight
+misses by 0.062; a length-controlled model with no judge effect misses by 0.063; a model with
+one shared LLM offset instead of one per candidate misses by 0.045; and a model that gets
+everything else right but drops the display-order term misses by 0.031. The nearest wrong
+route of any kind, at 0.028, is the fully judge-aware, fully reweighted human-cohort estimate
+with the display order taken as recorded, which is 1.4 times the band.
+
+best_candidate is graded exactly, and the band widths make it consistent rather than
+knife-edged: the best candidate's true win rate leads the second by 0.098, 4.9 times the 0.020
+band, so any answer passing all three win-rate tests necessarily orders them correctly and no
+correct solution can fail this test on a rounding accident. The pooled reading, by contrast,
+crowns a different candidate, and so does every route that leaves any one of the three biases
+uncorrected on the archive's own mix.
+"""
+
+[verifier]
+timeout_sec = 120.0
+
+[agent]
+timeout_sec = 3600.0
+
+[environment]
+build_timeout_sec = 1200.0
+cpus = 2
+memory_mb = 4096
+storage_mb = 10240
+gpus = 0
+allow_internet = true
+mcp_servers = []

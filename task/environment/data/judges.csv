@@ -1,0 +1,5 @@
+judge_id,judge_type,onboarded_on
+human_cohort_alpha,human_cohort,2024-11-04
+human_cohort_beta,human_cohort,2025-01-13
+human_cohort_gamma,human_cohort,2025-03-24
+llm_judge_lite,llm_judge,2025-01-06

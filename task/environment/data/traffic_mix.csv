@@ -1,0 +1,7 @@
+prompt_category,traffic_share
+everyday_assistance,0.31
+factual_qa,0.24
+creative_writing,0.17
+code_generation,0.13
+math_reasoning,0.09
+summarization,0.06
